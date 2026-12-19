@@ -24,6 +24,7 @@ def test_bad_frame(payload):
 
 
 class Echo:
+    caption = (1, "Hello!", False)
     cut = False
     elapsed_ms = 1
     resets = 0
@@ -56,7 +57,16 @@ def test_loopback_session():
                     await ws.send_bytes(packet(i, played))
                     if i != 2:
                         assert len(await ws.receive_bytes()) == 30720
-                    assert (await ws.receive_json())["seq"] == i
+                    status = await ws.receive_json()
+                    assert status["seq"] == i
+                    if i == 2:
+                        assert "caption" not in status
+                    else:
+                        assert status["caption"] == {
+                            "turn": 1,
+                            "text": "Hello!",
+                            "final": False,
+                        }
                 await ws.send_str("finish")
                 assert await ws.receive_json() == {"ended": True}
         assert call.resets == 1

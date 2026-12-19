@@ -1,7 +1,18 @@
 :root {
-  font-family: system-ui, sans-serif;
-  background: #101916;
-  color: #f4fbeb;
+  --paper: #f5f5f4;
+  --ink: #212120;
+  --voice: #292626;
+  --soft: #e7e7e5;
+  --quiet: #717170;
+  color-scheme: light;
+  font-family: Inter, "Helvetica Neue", Arial, sans-serif;
+}
+:root.dark {
+  --paper: #181818;
+  --ink: #faf8f5;
+  --voice: #ffdae9;
+  --soft: #303030;
+  --quiet: #aaa7a8;
   color-scheme: dark;
 }
 * {
@@ -9,86 +20,256 @@
 }
 body {
   margin: 0;
+  background: var(--paper);
+  color: var(--ink);
 }
 main {
-  max-width: 44rem;
-  min-height: 100svh;
-  margin: auto;
-  padding: 2rem;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
+  position: relative;
+  height: 100svh;
+  min-height: 340px;
+  overflow: hidden;
 }
 header,
 footer {
-  display: flex;
-  gap: 1rem;
-  align-items: center;
-  justify-content: space-between;
-}
-header b {
-  font-size: 1.6rem;
-  letter-spacing: -0.05em;
-}
-span,
-p,
-output {
-  color: #bbcdc3;
-  font-size: 0.95rem;
-  line-height: 1.6;
-}
-section {
+  position: absolute;
+  width: 100%;
   text-align: center;
-  padding: 3rem 0;
+  z-index: 1;
 }
-.mark {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  height: 9rem;
-  justify-content: center;
-}
-.mark i {
-  height: 14px;
-  width: 6px;
-  border-radius: 5px;
-  background: #c1ffa3;
-  transition: height 0.1s;
+header {
+  top: clamp(1.4rem, 9svh, 7rem);
 }
 h1 {
-  font-size: clamp(1.8rem, 5vw, 2.6rem);
-  font-weight: 530;
-  letter-spacing: -0.045em;
-  margin: 1.25rem 0 0;
+  margin: 0;
+  font-size: clamp(1.55rem, 2.7vw, 2.35rem);
+  line-height: 1.1;
+  font-weight: 600;
+  letter-spacing: -0.073em;
 }
-p {
-  max-width: 24rem;
-  margin: 1rem auto 2rem;
-  min-height: 3rem;
+sup {
+  font:
+    500 0.46em ui-monospace,
+    monospace;
+  margin-left: 0.16em;
+  vertical-align: top;
+  line-height: 1.55;
 }
 button {
-  border: 0;
-  background: #c1ffa3;
-  color: #10271a;
-  cursor: pointer;
-  border-radius: 30px;
-  padding: 1rem 1.6rem;
   font: inherit;
-  font-weight: 600;
+  background: transparent;
+  color: inherit;
+  border: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  cursor: pointer;
+  padding: 0;
+  width: 3.25rem;
+  height: 3.25rem;
+  transition:
+    transform 0.2s,
+    background-color 0.2s;
+}
+button:hover {
+  transform: translateY(-2px);
+}
+button:active {
+  transform: scale(0.96);
+}
+button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 4px;
 }
 button:disabled {
-  opacity: 0.6;
+  cursor: wait;
+  opacity: 0.65;
 }
-button.active {
-  background: #ffb39d;
+svg {
+  width: 1.24rem;
+  height: 1.24rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#theme {
+  position: absolute;
+  right: clamp(1rem, 4vw, 4rem);
+  top: calc(50% - 1.375rem);
+  width: 2.75rem;
+  height: 2.75rem;
+  color: var(--quiet);
+}
+#theme:hover,
+#mute {
+  background: var(--soft);
+  color: var(--ink);
+}
+.dark #theme svg > path,
+:root:not(.dark) #theme g,
+#mute[aria-pressed="false"] .slash,
+main:not(.live) #mute {
+  display: none;
+}
+canvas {
+  position: absolute;
+  top: 16%;
+  width: 100%;
+  height: 65%;
+  pointer-events: none;
+  transition: transform 0.8s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.dark canvas {
+  filter: invert(1);
+}
+.live canvas {
+  transform: translateY(-27%) scaleY(0.59);
+}
+section {
+  position: absolute;
+  top: 46%;
+  bottom: max(26%, calc(11svh + 92px));
+  width: min(80%, 38ch);
+  left: 50%;
+  transform: translateX(-50%);
+  font:
+    400 clamp(1.1rem, 2vw, 1.85rem)/1.42 ui-monospace,
+    "Liberation Mono",
+    monospace;
+  letter-spacing: -0.025em;
+  color: var(--voice);
+  opacity: 0;
+  transition: opacity 0.5s;
+}
+.live section {
+  opacity: 1;
+}
+#lines {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  mask-image: linear-gradient(transparent, black 32%);
+}
+p:first-child {
+  margin-top: auto;
+}
+p {
+  flex: none;
+  margin: 0.5em 0 0;
+  opacity: 0.36;
+  transition: opacity 0.6s;
+}
+p:last-child {
+  opacity: 1;
+}
+p span {
+  animation: reveal 0.24s ease-out both;
+}
+@keyframes reveal {
+  from {
+    opacity: 0;
+    filter: blur(3px);
+  }
+}
+#signal {
+  position: absolute;
+  left: -1.5em;
+  bottom: 0.32em;
+  height: 0.8em;
+  display: flex;
+  align-items: center;
+  gap: 0.11em;
+  opacity: 0;
+  transition: opacity 0.3s;
+}
+.speaking #signal {
+  opacity: 1;
+}
+#signal i {
+  width: 0.14em;
+  height: 100%;
+  background: currentColor;
+  border-radius: 1em;
+  animation: pulse 0.54s ease-in-out infinite alternate;
+}
+#signal i:first-child {
+  animation-delay: -0.41s;
+}
+#signal i:last-child {
+  animation-delay: -0.17s;
+}
+@keyframes pulse {
+  from {
+    transform: scaleY(0.3);
+  }
+  to {
+    transform: scaleY(1);
+  }
 }
 footer {
-  font-variant-numeric: tabular-nums;
-  border-top: 1px solid #324339;
-  padding-top: 1rem;
-  flex-wrap: wrap;
+  bottom: clamp(1.5rem, 11svh, 8rem);
 }
-meter {
-  flex: 1;
-  min-width: 4rem;
+.controls {
+  display: flex;
+  justify-content: center;
+  gap: 0.7rem;
+}
+#toggle {
+  width: auto;
+  gap: 0.65rem;
+  padding: 0 1.65rem;
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 1rem;
+  font-weight: 500;
+  letter-spacing: -0.025em;
+}
+#toggle svg {
+  width: 1.13rem;
+  height: 1.13rem;
+  fill: currentColor;
+  stroke-width: 1;
+  transition: transform 0.4s;
+}
+.live #toggle svg {
+  transform: rotate(135deg);
+}
+#state {
+  position: absolute;
+  top: calc(100% + 0.85rem);
+  width: 100%;
+  color: var(--quiet);
+  font:
+    0.82rem ui-monospace,
+    monospace;
+}
+@media (max-height: 580px) {
+  header {
+    top: 5svh;
+  }
+  footer {
+    bottom: 8svh;
+  }
+  #state {
+    top: calc(100% + 0.3rem);
+  }
+  .live canvas {
+    transform: translateY(-30%) scaleY(0.45);
+  }
+  section {
+    top: 42%;
+    bottom: max(28%, calc(8svh + 72px));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
 }

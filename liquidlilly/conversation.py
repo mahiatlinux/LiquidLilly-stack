@@ -11,7 +11,7 @@ from safetensors.torch import load_file
 
 from .audio import CallLevel, CallPace, DuplexMicLevel, Resampler
 from .backbone import load_original
-from .backchannels import load_bank
+from .backchannels import PHRASES, load_bank
 from .caramel import Caramel, StreamingVoice
 from .decode import Decode, FrameGraph
 from .hearing import HearingGraph
@@ -220,7 +220,7 @@ class Conversation:
         self.tick = self.due = self.replies = self.ack_index = 0
         self.floor_until = 0
         self.strong_until = -1
-        self.event = {}
+        self.caption = None
         self.lm.prefill(self.prefix)
 
     @property
@@ -362,6 +362,7 @@ class Conversation:
             choices = self.bank.get(self.router.tone, self.bank["normal"])
             self.acks.extend(choices[self.ack_index % len(choices)])
             self.ack_index += 1
+        self.caption = None
         out = None
         ended = False
         if not cut and self.final_credit is None:
@@ -378,8 +379,14 @@ class Conversation:
                         self.router.tone,
                     )
                     out, ended = self.pace.patch(self.speech, self.level, complete)
+                    # Only expose the text already submitted to the voice. The
+                    # planner can be several words ahead or still thinking.
+                    words = re.sub(r"<p:\d+>", " ", self.speech.plan[0]).split()
+                    self.caption = (self.replies, " ".join(words), ended)
                 elif self.acks:
                     out = self.level(self.acks.popleft()) * np.float32(10 ** (-3 / 20))
+                    text = PHRASES[(self.ack_index - 1) % len(PHRASES)]
+                    self.caption = (-self.ack_index, text, not self.acks)
                 if out is not None:
                     self.due = self.tick + 2
         torch.cuda.synchronize()

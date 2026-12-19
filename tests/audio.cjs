@@ -136,3 +136,49 @@ for (let phase = 0; phase < 30; phase++) {
     output,
   );
 }
+
+// The worker releases captions on actual playback and drops queued text
+// when interrupted. The level meter must never include the speaker return.
+{
+  const events = [];
+  const port = { postMessage() {} };
+  const self = { postMessage: (event) => events.push(event) };
+  let socket;
+  class WebSocket {
+    constructor() {
+      socket = this;
+      this.readyState = 1;
+      this.bufferedAmount = 0;
+    }
+    send() {}
+  }
+  vm.runInNewContext(fs.readFileSync("web/transport.js", "utf8"), {
+    self,
+    WebSocket,
+    ArrayBuffer,
+    setInterval() {},
+  });
+  self.onmessage({ data: { port } });
+  const capture = (played, buffered) => {
+    const frame = new Float32Array(7680);
+    frame.fill(0.5, 3840);
+    port.onmessage({ data: { played, buffered, samples: 3840, frame } });
+  };
+  const reply = (seq, text) => {
+    socket.onmessage({ data: new ArrayBuffer(30720) });
+    socket.onmessage({ data: JSON.stringify({ seq, caption: { text } }) });
+  };
+  const shown = () =>
+    events.filter((e) => e.caption).map((e) => e.caption.text);
+  capture(0, 0);
+  reply(0, "first");
+  capture(0, 7680);
+  assert.deepEqual(shown(), []);
+  capture(0, 3840);
+  assert.deepEqual(shown(), ["first"]);
+  reply(1, "queued");
+  socket.onmessage({ data: JSON.stringify({ cancel: true }) });
+  capture(2, 0);
+  assert.deepEqual(shown(), ["first"]);
+  assert.ok(events.filter((e) => "rms" in e).every((e) => e.rms === 0));
+}

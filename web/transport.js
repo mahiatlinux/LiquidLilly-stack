@@ -10,6 +10,13 @@ let sent = 0,
   stopped = false,
   flushed = false;
 const frames = [];
+const captions = [];
+let started = 0;
+function showPlayed() {
+  while (captions.length && captions[0].packet <= started) {
+    self.postMessage({ caption: captions.shift().caption });
+  }
+}
 function fail(reason) {
   if (stopped) return;
   stopped = true;
@@ -48,16 +55,13 @@ function capture({ data }) {
   // A wedged device cannot be buffered indefinitely. Never silently drop input.
   if (frames.length >= 150) return fail("Speech engine stalled for 12 seconds");
   frames.push(data);
-  if (sent % 2 === 0 && frames.length === 1) {
-    const peaks = [];
-    for (let i = 0; i < 25; i++) {
-      let peak = 0;
-      for (let j = i * 150; j < (i + 1) * 150; j++)
-        peak = Math.max(peak, Math.abs(data.frame[j]));
-      peaks.push(peak);
-    }
-    self.postMessage({ peaks });
-  }
+  // A partially consumed packet has started playing, even though its
+  // credit is still outstanding. Discarded packets have no caption.
+  started = data.played + Number(data.buffered % 7680 !== 0);
+  showPlayed();
+  let power = 0;
+  for (let i = 0; i < data.samples; i++) power += data.frame[i] ** 2;
+  self.postMessage({ rms: Math.sqrt(power / data.samples) });
   drain();
 }
 self.onmessage = ({ data }) => {
@@ -83,6 +87,8 @@ self.onmessage = ({ data }) => {
     }
     const msg = JSON.parse(data);
     if (msg.cancel) {
+      captions.length = 0;
+      self.postMessage({ cancel: true });
       if (!stopping) audio.postMessage("cancel");
       return;
     }
@@ -94,8 +100,12 @@ self.onmessage = ({ data }) => {
       if (msg.seq !== ack || ack >= sent)
         return fail("Microphone protocol error");
       ack++;
-      msg.lag = frames.length;
+      if (msg.caption) {
+        captions.push({ packet: received, caption: msg.caption });
+        showPlayed();
+      }
       drain();
+      return;
     }
     self.postMessage(msg);
   };

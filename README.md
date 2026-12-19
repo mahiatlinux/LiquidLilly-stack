@@ -19,7 +19,9 @@ uv sync --frozen --no-dev
 .venv/bin/python -m liquidlilly
 ```
 
-On first launch, the server synthesizes a small set of acknowledgments and warms up the GPU. Once the server is listening, open [127.0.0.1:8765](http://127.0.0.1:8765/) in a browser on the same machine. Choose **Connect microphone**, grant access, and start talking. Headphones help reduce echo.
+On first launch, the server synthesizes a small set of acknowledgments and warms up the GPU. Once the server is listening, open [127.0.0.1:8765](http://127.0.0.1:8765/) in a browser on the same machine. Choose **Start call**, grant access, and start talking. Headphones help reduce echo.
+
+The waveform follows your microphone. Only Lilly’s replies appear as captions, timed approximately to playback. The microphone button mutes your input and the moon button switches to dark mode.
 
 **End call** disconnects the microphone and resets the conversation. Press **Ctrl+C** in the terminal to release the GPU. For later calls, run just the last command. Append `--port 9000` to use a different port.
 

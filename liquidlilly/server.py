@@ -55,12 +55,16 @@ async def run_call(ws, call):
         )
         if call.cut:
             await ws.send_json({"cancel": True})
+        status = {"seq": seq, "active": active, "ms": round(call.elapsed_ms, 1)}
         if out is not None:
             if not ready or out.shape != (7680,) or not np.isfinite(out).all():
                 raise RuntimeError("Invalid playback packet")
             await ws.send_bytes(out.astype("<f4").tobytes())
             generated += 1
-        await ws.send_json({"seq": seq, "active": active, "ms": round(call.elapsed_ms, 1)})
+            if call.caption:
+                turn, text, final = call.caption
+                status["caption"] = {"turn": turn, "text": text, "final": final}
+        await ws.send_json(status)
         seq += 1
 
 
@@ -102,6 +106,6 @@ def app(call, port):
         )
 
     site.router.add_get("/", asset)
-    site.router.add_get(r"/{name:audio\.js|call\.js|transport\.js|call\.css}", asset)
+    site.router.add_get(r"/{name:audio\.js|call\.js|wave\.js|transport\.js|call\.css}", asset)
     site.router.add_get("/stream", stream)
     return site
