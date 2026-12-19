@@ -92,6 +92,34 @@ for (let phase = 0; phase < 30; phase++) {
 // then reports both credits while returning exactly the audible waveform.
 const cut = new Processor();
 const loud = new Float32Array(7680).fill(0.5);
+{
+  const buffered = new Processor();
+  const send = (data) => buffered.port.onmessage({ data });
+  const render = () => {
+    const block = new Float32Array(128);
+    buffered.process([[mic]], [[block]]);
+    return block;
+  };
+  send({ bufferPackets: 16 });
+  for (let i = 0; i < 7; i++) send(loud);
+  for (let i = 0; i < 90; i++) assert.ok(render().every((v) => v === 0));
+  assert.equal(frames.at(-1).buffered, 7 * 7680);
+  assert.equal(frames.at(-1).played, 0);
+  send("cancel");
+  assert.equal(buffered.played, 7);
+  send(loud);
+  send("play");
+  for (let i = 0; i < 32; i++) render();
+  assert.equal(render()[0], 0.5);
+  for (let i = 0; i < 60; i++) render();
+  assert.equal(buffered.played, 8);
+  for (let i = 0; i < 8; i++) send(loud);
+  for (let i = 0; i < 32; i++) render();
+  assert.equal(render()[0], 0.5);
+  send("cancel");
+  for (let i = 0; i < 8; i++) render();
+  assert.equal(buffered.played, 16);
+}
 cut.port.onmessage({ data: loud });
 cut.port.onmessage({ data: loud });
 let heard = [];
@@ -141,7 +169,12 @@ for (let phase = 0; phase < 30; phase++) {
 // when interrupted. The level meter must never include the speaker return.
 {
   const events = [];
-  const port = { postMessage() {} };
+  const commands = [];
+  const port = {
+    postMessage(data) {
+      commands.push(data);
+    },
+  };
   const self = { postMessage: (event) => events.push(event) };
   let socket;
   class WebSocket {
@@ -159,6 +192,8 @@ for (let phase = 0; phase < 30; phase++) {
     setInterval() {},
   });
   self.onmessage({ data: { port } });
+  socket.onmessage({ data: JSON.stringify({ mode: "duplex", bufferPackets: 16 }) });
+  assert.equal(commands[0].bufferPackets, 16);
   const capture = (played, buffered) => {
     const frame = new Float32Array(7680);
     frame.fill(0.5, 3840);
@@ -180,5 +215,8 @@ for (let phase = 0; phase < 30; phase++) {
   socket.onmessage({ data: JSON.stringify({ cancel: true }) });
   capture(2, 0);
   assert.deepEqual(shown(), ["first"]);
+  socket.onmessage({ data: new ArrayBuffer(30720) });
+  socket.onmessage({ data: JSON.stringify({ seq: 2, caption: { turn: 2, final: true } }) });
+  assert.equal(commands.at(-1), "play");
   assert.ok(events.filter((e) => "rms" in e).every((e) => e.rms === 0));
 }

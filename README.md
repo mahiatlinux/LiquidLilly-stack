@@ -6,7 +6,14 @@ Local, full-duplex voice calls with [LiquidLilly1](https://huggingface.co/mahiat
 
 ## Run a call
 
-The stack targets Linux x86-64 with Python 3.13, [uv](https://docs.astral.sh/uv/), and an NVIDIA GPU with bfloat16 support and a CUDA 13 compatible driver. I tested it on a 16 GB RTX 5060 Ti.
+Install [uv](https://docs.astral.sh/uv/) and use Python 3.13. The same commands work on both platforms. `uv` installs the GPU backend for your machine.
+
+| Platform | Requirements | Tested on |
+| --- | --- | --- |
+| macOS | Apple silicon, macOS 15 or later, native arm64 Python | M4 MacBook Air, 24 GB, macOS 27.2 |
+| Linux x86-64 | NVIDIA GPU with bfloat16 support and a CUDA 13 compatible driver | RTX 5060 Ti, 16 GB |
+
+**On Mac, start with INT8.** The [MLX backend](liquidlilly/mac) runs the models on Metal. It uses the same checkpoints as Linux, without CUDA, Triton or a conversion step. Intel Macs and Python under Rosetta are unsupported.
 
 Choose one checkpoint. You need Hugging Face read access to the version you choose and space for the Python environment.
 
@@ -15,7 +22,7 @@ Choose one checkpoint. You need Hugging Face read access to the version you choo
 | [LiquidLilly1](https://huggingface.co/mahiatlinux/LiquidLilly1) · original | 6.99 GB | 6.9 GiB |
 | [LiquidLilly1-INT8](https://huggingface.co/mahiatlinux/LiquidLilly1-INT8) · lower VRAM | 5.03 GB | 5.2 GiB |
 
-Install the stack once. Skip login if you’re already authenticated.
+Install the stack once. If you already cloned it, run `uv sync --frozen --no-dev` in the repo. Skip login if you’re already authenticated.
 
 ```bash
 git clone https://github.com/mahiatlinux/LiquidLilly-stack.git
@@ -24,21 +31,23 @@ uv sync --frozen --no-dev
 .venv/bin/hf auth login
 ```
 
-**For INT8**, download and run the packed model directly. You can skip the original weights.
+**For INT8**, download and run the packed model directly. The fetch command verifies files you already have and downloads only missing files.
 
 ```bash
 .venv/bin/python -m liquidlilly.fetch --quantize int8
 .venv/bin/python -m liquidlilly --quantize int8
 ```
 
-**For the original model**, use
+**For the original model**, run:
 
 ```bash
 .venv/bin/python -m liquidlilly.fetch
 .venv/bin/python -m liquidlilly
 ```
 
-On first launch, the server synthesizes a small set of acknowledgments and warms up the GPU. Once the server is listening, open [127.0.0.1:8765](http://127.0.0.1:8765/) in a browser on the same machine. Choose **Start call**, grant access, and start talking. Headphones help reduce echo.
+On first launch, the server synthesizes a small set of acknowledgments and warms up the GPU. On Mac, look for `Loading LiquidLilly1 (int8 on mlx)` or `(bf16 on mlx)`. Wait for the server URL, then open [127.0.0.1:8765](http://127.0.0.1:8765/) in a browser on the same machine. Choose **Start call**, grant microphone access, and start talking. Headphones help reduce echo.
+
+Mac playback buffers up to eight 160 ms packets before it starts, or fewer if the reply ends sooner. Short acknowledgments play immediately. On the M4, a reply can take a few seconds to start. Longer replies and interruptions can lag if inference falls behind.
 
 The small waveform above the controls follows your microphone. Only Lilly’s replies fade in letter by letter. Caption timing follows audio playback and can drift slightly from the spoken words. The app doesn’t transcribe your speech.
 
@@ -48,7 +57,7 @@ Use the microphone button to mute or unmute and the moon button to switch to dar
 
 ## How INT8 works
 
-The INT8 checkpoint includes the merged dialogue adapter. It stores 142 large language projections in groups of 64 weights with one FP32 scale per group. The hearing encoder, vocabulary readout, interruption classifier and voice model retain their original precision. Caramel’s token embedding table uses about 287 MiB of system RAM and sends only the requested rows to the GPU.
+The INT8 checkpoint includes the merged dialogue adapter. It stores 142 large language projections in groups of 64 weights with one FP32 scale per group. MLX shifts the signed bytes to unsigned values and adjusts the group bias without requantizing the weights. The hearing encoder, vocabulary readout, interruption classifier and voice model retain their original precision. On CUDA, Caramel’s token embedding table uses about 287 MiB of system RAM and sends only the requested rows to the GPU.
 
 Already have the original weights? You can run `.venv/bin/python -m liquidlilly --quantize int8` without another download. The stack uses the packed file when present and otherwise quantizes the original in memory at startup. Both versions can share a directory. To return to the original precision, fetch the original once and launch without the flag.
 
@@ -58,13 +67,13 @@ VRAM figures above come from `nvidia-smi` after warm-up on a 16 GB RTX 5060 Ti. 
 
 Every 80 ms the browser sends two channels to the local server, one from the microphone and one containing the audio the browser actually played. LFM3-Audio-2B processes both streams directly. A rank-64 adapter and a learned interface let it generate words, pauses, and tone cues as it listens. A separate prediction head helps it decide when to yield.
 
-Caramel-2 starts voicing the reply while the model is still generating it. The browser queues at most two 160 ms packets and can fade out pending speech on interruption. No separate transcription service is involved.
+Caramel-2 starts voicing the reply while the model is still generating it. The Mac backend uses five flow steps per patch instead of twelve on CUDA. The browser can queue up to 16 packets on Mac or two on Linux. An interruption discards unplayed packets and fades out the current one. No separate transcription service is involved.
 
 The server accepts one call at a time on the loopback interface. It saves no call recordings. Setup downloads the weights, tokenizers, configuration, and upstream model code at [pinned revisions](liquidlilly/assets.json) and verifies each file with SHA-256. The runtime loads the verified LFM3 Python code locally and can run offline.
 
 ## Checks
 
-The tests run without model weights. CUDA kernel tests skip when no GPU is available. The audio worklet test requires Node.js.
+The tests run without model weights. MLX tests run on Mac and CUDA kernel tests run on NVIDIA GPUs. The audio worklet test requires Node.js.
 
 ```bash
 uv sync --frozen

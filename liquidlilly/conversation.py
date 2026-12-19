@@ -154,6 +154,11 @@ def onset_seed(reply, stride=2):
 
 
 class Conversation:
+    backend = "cuda"
+    torch_device = "cuda"
+    engine_type = Caramel
+    steps = 12
+
     @torch.no_grad()
     def __init__(self, folder=Path("liquidlilly1"), *, quantize=None):
         if quantize not in (None, "int8"):
@@ -161,40 +166,52 @@ class Conversation:
         self.pad_bias = -5.5
         self.pause_hold = 3
         self.threshold = 0.02
-        self.bank = load_bank()
-        self.policy = YieldHead(normalize=True)
-        self.policy.load_state_dict(load_file(folder / "yield.safetensors"))
-        self.policy.eval().to(device="cuda", dtype=torch.bfloat16)
-        base, self.tok, ext = load_backbone(folder, quantize)
+        device = self.torch_device
+        self.bank = load_bank(engine_type=self.engine_type)
+        policy = YieldHead(normalize=True)
+        policy.load_state_dict(load_file(folder / "yield.safetensors"))
+        policy.eval().to(device=device, dtype=torch.bfloat16)
+        base, self.tok, ext = load_backbone(folder, quantize, device)
         self.nonwords = torch.tensor(
             [
                 token
                 for piece, token in self.tok.get_vocab().items()
                 if token < THINK and not any(c.isalnum() for c in piece.strip("ĠĊĉ"))
             ],
-            device="cuda",
+            device=device,
             dtype=torch.long,
         )
-        self.capture = HearingGraph(base, ext)
-        lm = base.language_model
-        del base
-        self.table = lm.get_input_embeddings().weight
-        self.io = Interface(self.table)
-        self.io.load_state_dict(load_file(folder / "interface.safetensors"))
-        self.io.eval()
         self.pace = CallPace()
-        self.prefix = self.table[torch.tensor(header(self.tok), device="cuda")][None]
-        self.lm = Decode(lm)
-        self.lm.prefill(self.prefix)
-        self.graph = FrameGraph(self.lm, self.io, self.policy, self.table)
-        self.engine = Caramel(
-            steps=12,
+        table = base.language_model.get_input_embeddings().weight
+        io = Interface(table)
+        io.load_state_dict(load_file(folder / "interface.safetensors"))
+        self.initialize(base, ext, io.eval(), policy)
+        del base, table
+        self.engine = self.engine_type(
+            steps=self.steps,
             adapter=folder / "voice.safetensors",
             onset=True,
             capacity=1024,
             cpu_embedding=quantize == "int8",
         )
         self.reset()
+
+    def initialize(self, base, ext, io, policy):
+        self.capture = HearingGraph(base, ext)
+        self.io = io
+        self.table = base.language_model.get_input_embeddings().weight
+        self.prefix = self.table[torch.tensor(header(self.tok), device=self.torch_device)][None]
+        self.lm = Decode(base.language_model)
+        self.lm.prefill(self.prefix)
+        self.graph = FrameGraph(self.lm, self.io, policy, self.table)
+
+    def pad_history(self):
+        x = torch.cat(self.pending, 1)
+        x[:, 1::2] = self.io.inputs[0].to(x.dtype)
+        return x
+
+    def synchronize(self):
+        torch.cuda.synchronize()
 
     @torch.no_grad()
     def reset(self):
@@ -230,9 +247,7 @@ class Conversation:
         self.pace.clear()
         # Keep the exact played audio, removing speculative words from the token stream.
         if self.pending and self.lm.anchor is not None:
-            x = torch.cat(self.pending, 1)
-            x[:, 1::2] = self.io.inputs[0].to(x.dtype)
-            self.rewind = x
+            self.rewind = self.pad_history()
         self.final_credit = None
         self.pending.clear()
         self.speech = None
@@ -287,7 +302,7 @@ class Conversation:
     def predict(self, m, p):
         self.reconcile()
         if self.lm.length + 2 >= len(self.lm.index):
-            self.lm.slide(self.prefix.size(1) + 128)
+            self.lm.slide(self.prefix.shape[1] + 128)
             if self.lm.anchor is None:
                 self.pending.clear()
         if not self.pending:
@@ -342,7 +357,7 @@ class Conversation:
             self.commit()
         caller = self.mic(pair[0])
         self.observe_caller(pair[0], caller)
-        tracks = self.resample(torch.from_numpy(np.stack((caller, pair[1])))).cuda()
+        tracks = self.resample(torch.from_numpy(np.stack((caller, pair[1]))))
         m, p = self.capture(tracks)
         y, _, cut = self.predict(m, p)
         action = self.router.route(y)
@@ -384,7 +399,7 @@ class Conversation:
                     self.caption = (-self.ack_index, text, not self.acks)
                 if out is not None:
                     self.due = self.tick + 2
-        torch.cuda.synchronize()
+        self.synchronize()
         self.cut = cut
         self.elapsed_ms = (time.perf_counter() - start) * 1000
         if ended:
@@ -414,4 +429,4 @@ class Conversation:
         voice.update("Good morning. Welcome back.", "warm")
         self.level(voice.patch(True)[0])
         self.reset()
-        torch.cuda.synchronize()
+        self.synchronize()

@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import struct
+from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -13,14 +14,14 @@ HEADER = struct.Struct("<6I")
 FRAME_BYTES = HEADER.size + 2 * 3840 * 4
 
 
-def parse_frame(payload, seq, played, generated):
+def parse_frame(payload, seq, played, generated, capacity=2):
     if len(payload) != FRAME_BYTES:
         raise ValueError("Invalid audio frame size")
     number, completed, buffered, backlog, samples, _ = HEADER.unpack_from(payload)
     if (
         number != seq
         or not played <= completed <= generated
-        or buffered > 15360
+        or buffered > capacity * 7680
         or backlog > 150
         or not 1 <= samples <= 3840
     ):
@@ -31,9 +32,13 @@ def parse_frame(payload, seq, played, generated):
     return pair, completed
 
 
-async def run_call(ws, call):
+async def run_call(ws, call, worker=None):
     seq = played = generated = 0
-    await ws.send_json({"mode": "duplex"})
+    capacity = getattr(call, "buffer_packets", 2)
+    hello = {"mode": "duplex"}
+    if capacity > 2:
+        hello["bufferPackets"] = capacity
+    await ws.send_json(hello)
     async for msg in ws:
         if msg.type == WSMsgType.TEXT and msg.data == "finish":
             await ws.send_json({"ended": True})
@@ -42,17 +47,14 @@ async def run_call(ws, call):
             await ws.close(code=1003)
             break
         try:
-            pair, played = parse_frame(msg.data, seq, played, generated)
+            pair, played = parse_frame(msg.data, seq, played, generated, capacity)
         except ValueError:
             await ws.close(code=1007)
             break
 
-        # Keep listening when both output buffers are occupied. Only playback
-        # acknowledgments (including discarded packets) restore output credit.
-        ready = generated - played < 2
-        active, out = await asyncio.to_thread(
-            call.step, pair, output_ready=ready, playhead=(played, generated)
-        )
+        ready = generated - played < capacity
+        step = partial(call.step, pair, output_ready=ready, playhead=(played, generated))
+        active, out = await asyncio.get_running_loop().run_in_executor(worker, step)
         if call.cut:
             await ws.send_json({"cancel": True})
         status = {"seq": seq, "active": active, "ms": round(call.elapsed_ms, 1)}
@@ -68,7 +70,7 @@ async def run_call(ws, call):
         seq += 1
 
 
-def app(call, port):
+def app(call, port, worker=None):
     site = web.Application()
     lock = asyncio.Lock()
     host = f"127.0.0.1:{port}"
@@ -84,14 +86,14 @@ def app(call, port):
             )
             await ws.prepare(request)
             try:
-                await run_call(ws, call)
+                await run_call(ws, call, worker)
             except ConnectionError:
                 pass
             except Exception:
                 logging.exception("Speech engine failed")
                 await ws.close(code=1011)
             finally:
-                call.reset()
+                await asyncio.get_running_loop().run_in_executor(worker, call.reset)
             return ws
 
     async def asset(request):

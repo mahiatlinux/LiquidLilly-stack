@@ -99,7 +99,7 @@ def test_play_started_ack_to_completion_after_floor_expires(monkeypatch):
     call.acks = deque()
     call.bank = {"normal": [np.ones((7, 7680), np.float32)]}
     call.level = lambda x: x
-    call.resample = lambda _: SimpleNamespace(cuda=lambda: None)
+    call.resample = lambda x: x
     call.capture = lambda _: (None, None)
     call.predict = lambda *_: (BC if call.tick == 1 else PAD, 0.0, False)
     monkeypatch.setattr(torch.cuda, "synchronize", lambda: None)
@@ -207,9 +207,7 @@ def test_stream_prompt_precedes_new_text_and_is_reused():
         condition=condition,
         device="cpu",
         capacity=512,
-        vocoder=SimpleNamespace(reset=lambda: None),
-        context=torch.ones(1),
-        cond=torch.ones(1),
+        start=lambda: None,
         tokens=lambda text, tone: [1, 10, 101],
     )
     stream = StreamingVoice(engine, "Good", "warm", 123, list(range(12)))
@@ -244,9 +242,7 @@ def test_stream_prefix_keeps_prepared_continuation():
         condition=cond,
         device="cpu",
         capacity=512,
-        vocoder=SimpleNamespace(reset=lambda: None),
-        context=torch.ones(1),
-        cond=torch.ones(1),
+        start=lambda: None,
         tokens=lambda text, tone: [1, 10, 101],
     )
     StreamingVoice(engine, "Stay here.", "gentle", 123, list(range(8)), prepared=True)

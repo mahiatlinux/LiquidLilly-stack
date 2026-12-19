@@ -1,9 +1,4 @@
-"""Streaming CUDA port of Caramel-2 by Cloudy, Apache-2.0. See NOTICE.
-
-Modified from Cloudy f44268e and the local CUDA port. Uses static in-place attention
-and convolution state so the entire 160 ms acoustic step can be replayed.
-One synthesizer belongs to one generation worker.
-"""
+"""Caramel-2 for CUDA and MLX, adapted from Cloudy f44268e under Apache-2.0. See NOTICE."""
 
 import copy
 import json
@@ -131,6 +126,27 @@ class Caramel:
         onset=False,
         cpu_embedding=False,
     ):
+        cfg = self.load_weights(root, steps, device, capacity, adapter, cpu_embedding)
+        self.vocoder = Vocoder(
+            root / "vocoder.safetensors", cfg["vocoder_rates"], device=device
+        )
+        b = cfg["backbone"]
+        self.index = torch.arange(self.capacity, device=self.device)
+        inv = b["rope_theta"] ** (-torch.arange(64, device=self.device) / 64.0) / torch.tensor(
+            b["rope_short_factor"], device=self.device
+        )
+        freqs = self.index[:, None] * inv
+        self.rope = torch.stack([freqs.cos(), freqs.sin()])
+        self.allocate(graph)
+        self.onset = None
+        if onset:
+            twin = copy.copy(self)
+            twin.vocoder = copy.copy(self.vocoder)
+            twin.vocoder.state = {}
+            twin.allocate(graph, takes=2)
+            self.onset = twin
+
+    def load_weights(self, root, steps, device, capacity, adapter, cpu_embedding):
         self.device = device
         self.capacity = capacity
         cfg = json.loads((root / "config.json").read_text())
@@ -148,9 +164,6 @@ class Caramel:
             for k, v in load_file(root / "voices.safetensors", device=device).items()
             if k.startswith("caramel-2-female.")
         }
-        self.vocoder = Vocoder(
-            root / "vocoder.safetensors", cfg["vocoder_rates"], device=device
-        )
         b = cfg["backbone"]
         self.depth = {
             self.base: b["num_layers"],
@@ -163,23 +176,10 @@ class Caramel:
                 p = f"{module}.layers.{i}."
                 fuse(self.w, p + "self_attn.", ["q_proj", "k_proj", "v_proj"], "qkv")
                 fuse(self.w, p + "mlp.", ["gate_proj", "up_proj"], "gate_up")
-        self.index = torch.arange(self.capacity, device=self.device)
-        inv = b["rope_theta"] ** (-torch.arange(64, device=self.device) / 64.0) / torch.tensor(
-            b["rope_short_factor"], device=self.device
-        )
-        freqs = self.index[:, None] * inv
-        self.rope = torch.stack([freqs.cos(), freqs.sin()])
         self.schedule = self.flow_schedule(steps)
         if adapter is not None:
             self.merge_voice(load_file(adapter, device=device))
-        self.allocate(graph)
-        self.onset = None
-        if onset:
-            twin = copy.copy(self)
-            twin.vocoder = copy.copy(self.vocoder)
-            twin.vocoder.state = {}
-            twin.allocate(graph, takes=2)
-            self.onset = twin
+        return cfg
 
     def allocate(self, graph, takes=1):
         self.speech = torch.zeros(takes, 1, 2048, device=self.device, dtype=BF)
@@ -411,6 +411,28 @@ class Caramel:
         self.pos.fill_(n)
         return n
 
+    def start(self):
+        self.vocoder.reset()
+        self.cond.zero_()
+        self.context.zero_()
+
+    def render_patch(self, voice, delta):
+        if delta is None:
+            self.context.zero_()
+        else:
+            self.context.copy_(delta)
+        self.noise.copy_(voice.noises[len(voice.history)])
+        if self.onset is not None and not voice.history:
+            samples, stop = voice.best_onset()
+        elif self.graph:
+            self.graph.replay()
+            samples, stop = self.result
+        else:
+            samples, stop = self.step()
+        voice.history.append(self.speech.clone())
+        wave = samples.cpu().numpy().copy()
+        return wave, bool(stop.item())
+
 
 class VoiceStream:
     """Exclusive session on one Caramel engine. Advance only for committed patches."""
@@ -442,9 +464,7 @@ class VoiceStream:
                     for _ in range(engine.capacity // 512)
                 ]
             )
-        engine.vocoder.reset()
-        engine.cond.zero_()
-        engine.context.zero_()
+        engine.start()
         self.update(text, tone)
 
     @torch.no_grad()
@@ -465,25 +485,12 @@ class VoiceStream:
         e = self.engine
         if self.position >= e.capacity:
             raise ValueError("Caramel context exhausted")
-        if delta is None:
-            e.context.zero_()
-        else:
-            e.context.copy_(delta)
-        e.noise.copy_(self.noises[len(self.history)])
-        if getattr(e, "onset", None) is not None and not self.history:
-            samples, stop = self.best_onset()
-        elif e.graph:
-            e.graph.replay()
-            samples, stop = e.result
-        else:
-            samples, stop = e.step()
-        self.history.append(e.speech.clone())
+        wave, stop = e.render_patch(self, delta)
         self.position += 1
-        wave = samples.cpu().numpy().copy()
         if not np.isfinite(wave).all():
             raise FloatingPointError("Non-finite Caramel audio")
         self.samples += len(wave)
-        return wave, bool(stop.item()) and len(self.history) >= 4
+        return wave, stop and len(self.history) >= 4
 
     def select_onset(self, waves):
         from .audio import fry_hnr

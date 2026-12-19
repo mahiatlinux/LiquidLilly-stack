@@ -1,5 +1,4 @@
 // All audio traffic runs directly between the render thread and this worker.
-// Two credits for playback, returned only as the worklet actually plays audio.
 let ws,
   audio,
   stopping = false,
@@ -86,6 +85,7 @@ self.onmessage = ({ data }) => {
       return;
     }
     const msg = JSON.parse(data);
+    if (msg.bufferPackets) audio.postMessage({ bufferPackets: msg.bufferPackets });
     if (msg.cancel) {
       captions.length = 0;
       self.postMessage({ cancel: true });
@@ -101,6 +101,7 @@ self.onmessage = ({ data }) => {
         return fail("Microphone protocol error");
       ack++;
       if (msg.caption) {
+        if (msg.caption.final || msg.caption.turn < 0) audio.postMessage("play");
         captions.push({ packet: received, caption: msg.caption });
         showPlayed();
       }

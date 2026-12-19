@@ -17,12 +17,19 @@ SEEDS = {
     "happy": (698, 697, 698, 700, 700, 699),
     "thinking": (698, 700, 697, 699, 700, 700),
 }
+MAC_SEEDS = {
+    **SEEDS,
+    "normal": (698, 700, 697, 699, 697, 700),
+    "gentle": (698, 700, 697, 697, 699, 700),
+    "happy": (697, 697, 698, 700, 700, 699),
+}
 
 
 @torch.inference_mode()
-def render():
-    engine = Caramel(steps=16)
-    for style, seeds in SEEDS.items():
+def render(engine_type=Caramel):
+    engine = engine_type(steps=16)
+    takes = MAC_SEEDS if engine.device == "cpu" else SEEDS
+    for style, seeds in takes.items():
         for i, (text, seed) in enumerate(zip(PHRASES, seeds, strict=True)):
             voice = VoiceStream(engine, text, style, seed)
             packets = []
@@ -36,11 +43,11 @@ def render():
             yield f"{style}-{i}", np.stack(packets)
 
 
-def load_bank(path=Path("models/backchannels-v1.npz")):
+def load_bank(path=Path("models/backchannels-v1.npz"), *, engine_type=Caramel):
     if not path.exists():
         print("Synthesizing short acknowledgments for first use…", flush=True)
         cache = path.with_suffix(".tmp.npz")
-        np.savez(cache, **dict(render()))
+        np.savez(cache, **dict(render(engine_type)))
         cache.replace(path)
     with np.load(path, allow_pickle=False) as clips:
         bank = {style: [clips[f"{style}-{i}"] for i in range(len(PHRASES))] for style in SEEDS}

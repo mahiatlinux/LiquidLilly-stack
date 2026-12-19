@@ -5,11 +5,17 @@ class DuplexIO extends AudioWorkletProcessor {
     this.frame = new Float32Array(7680);
     this.i = this.pos = this.played = this.restarts = 0;
     this.pending = [];
+    this.capacity = 2;
+    this.waiting = false;
     this.edgeIn = this.edgeOut = false;
     this.finished = false;
     this.port.onmessage = ({ data }) => {
       if (this.finished) return;
-      if (data === "cancel") {
+      if (data.bufferPackets) {
+        this.capacity = data.bufferPackets;
+      } else if (data === "play") {
+        this.waiting = false;
+      } else if (data === "cancel") {
         // Return credits for discarded patches. Only audible samples enter the return channel.
         if (!this.pending.length) return;
         this.played += this.pending.length - 1;
@@ -25,21 +31,19 @@ class DuplexIO extends AudioWorkletProcessor {
         this.finished = true;
         if (this.i) this.emit();
         this.port.postMessage("finished");
-      } else if (this.pending.length >= 2 || data.length !== 7680) {
+      } else if (this.pending.length >= this.capacity || data.length !== 7680) {
         this.port.postMessage("protocol-error");
       } else {
         if (!this.pending.length) {
-          // End every patch on a capture boundary. A completion one quantum
-          // after the playhead report would waste most of a playback credit.
+          this.waiting = this.capacity > 2;
           let wait = 3840 - this.i;
           if (wait < 1920) wait += 3840;
-          // The server produces at most one patch every other capture tick.
-          // Keep nine render quanta of jitter protection on a fresh burst.
           this.pos = -(this.fastStart ? 1152 : wait);
           this.edgeIn = true;
           if (this.played) this.restarts++;
         }
         this.pending.push(data);
+        if (this.pending.length >= this.capacity / 2) this.waiting = false;
       }
     };
   }
@@ -63,15 +67,15 @@ class DuplexIO extends AudioWorkletProcessor {
     const mic = inputs[0]?.[0];
     const out = outputs[0][0];
     for (let j = 0; j < out.length; j++) {
-      if (this.pos < 0) {
+      if (this.waiting) {
+        out[j] = 0;
+      } else if (this.pos < 0) {
         this.pos++;
         out[j] = 0;
       } else {
         if (!this.pending.length) {
           out[j] = 0;
         } else {
-          // No extra buffering. Join continuous patches at unity gain. If the
-          // next patch arrives during a fade, ramp its leading edge as well.
           if (this.pos === 7536) this.edgeOut = this.pending.length === 1;
           let sample = this.pending[0][this.pos];
           if (this.edgeIn && this.pos < 144) sample *= this.pos / 143;

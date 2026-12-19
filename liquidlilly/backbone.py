@@ -11,7 +11,7 @@ ROOT = Path("models/hearing")
 INT8_PATH = ROOT / "model-int8.safetensors"
 
 
-def load_int8(path):
+def load_int8(path, device="cuda"):
     from accelerate import init_empty_weights
 
     from .quantization import quantize_language
@@ -25,12 +25,12 @@ def load_int8(path):
     del model.depth_decoder, model.codebook_embedding
     quantize_language(model.language_model)
     model.load_state_dict(load_file(path), strict=True, assign=True)
-    return model.eval().cuda()
+    return model.eval().to(device)
 
 
-def load_backbone(folder, quantize):
+def load_backbone(folder, quantize, device="cuda"):
     if quantize == "int8" and INT8_PATH.is_file():
-        model = load_int8(INT8_PATH)
+        model = load_int8(INT8_PATH, device)
     else:
         from peft import PeftModel
 
@@ -39,7 +39,7 @@ def load_backbone(folder, quantize):
             dtype=torch.bfloat16,
             trust_remote_code=True,
             local_files_only=True,
-            device_map="cuda",
+            device_map=device,
         ).model.eval()
         model.language_model = (
             PeftModel.from_pretrained(
@@ -52,7 +52,8 @@ def load_backbone(folder, quantize):
             from .quantization import quantize_language
 
             quantize_language(model.language_model)
-            torch.cuda.empty_cache()
+            if device == "cuda":
+                torch.cuda.empty_cache()
     tokenizer = AutoTokenizer.from_pretrained(
         str(ROOT), local_files_only=True, trust_remote_code=True
     )
