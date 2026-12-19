@@ -5,6 +5,7 @@ license = "MIT"
 description = "Local full-duplex speech with LFM3-Audio and Caramel-2"
 requires-python = ">=3.13,<3.14"
 dependencies = [
+    "accelerate==1.16.0",
     "aiohttp==3.14.5",
     "huggingface-hub==1.33.0",
     "numpy==2.5.5",
@@ -15,6 +16,7 @@ dependencies = [
     "torch==2.10.0+cu130",
     "torchaudio==2.10.0+cu130",
     "transformers==5.23.0",
+    "triton==3.6.0",
 ]
 
 [dependency-groups]

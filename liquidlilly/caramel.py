@@ -129,6 +129,7 @@ class Caramel:
         capacity=512,
         adapter=None,
         onset=False,
+        cpu_embedding=False,
     ):
         self.device = device
         self.capacity = capacity
@@ -136,9 +137,12 @@ class Caramel:
         if not 512 <= self.capacity <= cfg["max_length"] or self.capacity % 512:
             raise ValueError("Caramel capacity must be a supported multiple of 512")
         self.tokenizer = Tokenizer.from_file(str(root / "tokenizer.json"))
-        self.w = {
-            k: v.to(BF) for k, v in load_file(root / "model.safetensors", device=device).items()
-        }
+        weights = load_file(
+            root / "model.safetensors", device="cpu" if cpu_embedding else device
+        )
+        self.embedding = weights.pop("base_lm.embed_tokens.weight").to(BF)
+        self.w = {k: v.to(device=device, dtype=BF) for k, v in weights.items()}
+        del weights
         self.voices = {
             k: v
             for k, v in load_file(root / "voices.safetensors", device=device).items()
@@ -395,8 +399,8 @@ class Caramel:
         if previous and not reuse_prompt:
             self.prepare_previous(previous)
         embed = F.embedding(
-            torch.tensor([ids], device=self.device), self.w["base_lm.embed_tokens.weight"]
-        )
+            torch.tensor([ids], device=self.embedding.device), self.embedding
+        ).to(self.device)
         positions = self.index[prompt_end:end]
         h = self.stack(embed, self.base, positions, end)
         r = self.linear(torch.cat((h, torch.zeros_like(h)), -1), "fusion_concat_proj")

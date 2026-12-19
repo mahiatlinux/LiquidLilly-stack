@@ -10,7 +10,7 @@ import torch
 from safetensors.torch import load_file
 
 from .audio import CallLevel, CallPace, DuplexMicLevel, Resampler
-from .backbone import load_original
+from .backbone import load_backbone
 from .backchannels import PHRASES, load_bank
 from .caramel import Caramel, StreamingVoice
 from .decode import Decode, FrameGraph
@@ -155,9 +155,9 @@ def onset_seed(reply, stride=2):
 
 class Conversation:
     @torch.no_grad()
-    def __init__(self, folder=Path("liquidlilly1")):
-        from peft import PeftModel
-
+    def __init__(self, folder=Path("liquidlilly1"), *, quantize=None):
+        if quantize not in (None, "int8"):
+            raise ValueError(f"Unsupported quantization: {quantize}")
         self.pad_bias = -5.5
         self.pause_hold = 3
         self.threshold = 0.02
@@ -165,7 +165,7 @@ class Conversation:
         self.policy = YieldHead(normalize=True)
         self.policy.load_state_dict(load_file(folder / "yield.safetensors"))
         self.policy.eval().to(device="cuda", dtype=torch.bfloat16)
-        base, self.tok, ext = load_original()
+        base, self.tok, ext = load_backbone(folder, quantize)
         self.nonwords = torch.tensor(
             [
                 token
@@ -175,14 +175,8 @@ class Conversation:
             device="cuda",
             dtype=torch.long,
         )
-        self.capture = HearingGraph(base.model, ext)
-        lm = (
-            PeftModel.from_pretrained(
-                base.model.language_model, folder / "adapter", local_files_only=True
-            )
-            .merge_and_unload(safe_merge=True)
-            .eval()
-        )
+        self.capture = HearingGraph(base, ext)
+        lm = base.language_model
         del base
         self.table = lm.get_input_embeddings().weight
         self.io = Interface(self.table)
@@ -198,6 +192,7 @@ class Conversation:
             adapter=folder / "voice.safetensors",
             onset=True,
             capacity=1024,
+            cpu_embedding=quantize == "int8",
         )
         self.reset()
 
