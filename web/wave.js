@@ -18,9 +18,9 @@ const wave = (() => {
     live = false;
   const trail = new Float32Array(64);
   function resize() {
-    const ratio = Math.min(2, devicePixelRatio, 1800 / canvas.clientWidth);
+    const ratio = Math.max(1.5, Math.min(2, devicePixelRatio));
     canvas.width = Math.round(canvas.clientWidth * ratio);
-    canvas.height = Math.min(820, Math.round(canvas.clientHeight * ratio));
+    canvas.height = Math.round(canvas.clientHeight * ratio);
     field = ctx.createImageData(canvas.width, canvas.height);
     render();
   }
@@ -31,10 +31,11 @@ const wave = (() => {
     const drift = sin(t * 0.8) * 0.34;
     for (let x = 0; x < w; x++) {
       const u = x / w,
-        v = u * 9.3 + drift;
+        v = u * 12 - 1.4 + drift;
       const i = Math.floor(u * 63);
       const sample = trail[i] + (trail[i + 1] - trail[i]) * (u * 63 - i);
-      const amplitude = live ? min(1, a * 0.54 + sample * 0.76) : 1;
+      const taper = min(1, 5 * u, 5 * (1 - u));
+      const amplitude = taper * (live ? min(1, a * 0.54 + sample * 0.76) : 1);
       const seed = x * 379;
       const grain = noise[seed & mask] - 0.5;
       const crest =
