@@ -1,0 +1,56 @@
+"""Build the short acknowledgment bank once with the original Caramel voice."""
+
+from pathlib import Path
+
+import numpy as np
+import torch
+
+from .caramel import Caramel, VoiceStream
+
+PHRASES = ("Mm-hm.", "Yeah.", "Right.", "Okay.", "Oh nice!", "I see.")
+# One selected take per phrase, in playback order.
+SEEDS = {
+    "normal": (698, 700, 697, 699, 698, 700),
+    "warm": (697, 700, 700, 699, 700, 700),
+    "gentle": (698, 700, 697, 697, 697, 700),
+    "playful": (698, 700, 697, 699, 700, 699),
+    "happy": (698, 697, 698, 700, 700, 699),
+    "thinking": (698, 700, 697, 699, 700, 700),
+}
+
+
+@torch.inference_mode()
+def render():
+    engine = Caramel(steps=16)
+    for style, seeds in SEEDS.items():
+        for i, (text, seed) in enumerate(zip(PHRASES, seeds, strict=True)):
+            voice = VoiceStream(engine, text, style, seed)
+            packets = []
+            for _ in range(24):
+                packet, done = voice.advance()
+                packets.append(packet)
+                if done:
+                    break
+            else:
+                raise RuntimeError(f"Unfinished acknowledgment: {style} {i}")
+            yield f"{style}-{i}", np.stack(packets)
+
+
+def load_bank(path=Path("models/backchannels-v1.npz")):
+    if not path.exists():
+        print("Synthesizing short acknowledgments for first use…", flush=True)
+        cache = path.with_suffix(".tmp.npz")
+        np.savez(cache, **dict(render()))
+        cache.replace(path)
+    with np.load(path, allow_pickle=False) as clips:
+        bank = {style: [clips[f"{style}-{i}"] for i in range(len(PHRASES))] for style in SEEDS}
+    for group in bank.values():
+        for clip in group:
+            if (
+                clip.ndim != 2
+                or clip.shape[1] != 7680
+                or not len(clip)
+                or not np.isfinite(clip).all()
+            ):
+                raise ValueError(f"Invalid acknowledgment cache. Remove {path} and restart.")
+    return bank

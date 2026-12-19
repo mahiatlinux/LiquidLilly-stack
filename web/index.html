@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en" data-fast-start="true">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>LiquidLilly1 · Local audio</title>
+    <link rel="stylesheet" href="/call.css" />
+    <script src="/call.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <b>LiquidLilly1</b><span id="mode">Full duplex · Local</span>
+      </header>
+      <section>
+        <div class="mark" aria-hidden="true"></div>
+        <h1 id="state" role="status">Ready to connect</h1>
+        <p id="note">
+          Your audio stays on this computer. No recording is saved.
+        </p>
+        <button id="toggle">Connect microphone</button>
+      </section>
+      <footer>
+        <span>Microphone</span
+        ><meter aria-label="Caller activity" min="0" max="1" value="0"></meter
+        ><output id="latency">—</output>
+      </footer>
+    </main>
+  </body>
+</html>

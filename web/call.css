@@ -1,0 +1,94 @@
+:root {
+  font-family: system-ui, sans-serif;
+  background: #101916;
+  color: #f4fbeb;
+  color-scheme: dark;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+main {
+  max-width: 44rem;
+  min-height: 100svh;
+  margin: auto;
+  padding: 2rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+header,
+footer {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  justify-content: space-between;
+}
+header b {
+  font-size: 1.6rem;
+  letter-spacing: -0.05em;
+}
+span,
+p,
+output {
+  color: #bbcdc3;
+  font-size: 0.95rem;
+  line-height: 1.6;
+}
+section {
+  text-align: center;
+  padding: 3rem 0;
+}
+.mark {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 9rem;
+  justify-content: center;
+}
+.mark i {
+  height: 14px;
+  width: 6px;
+  border-radius: 5px;
+  background: #c1ffa3;
+  transition: height 0.1s;
+}
+h1 {
+  font-size: clamp(1.8rem, 5vw, 2.6rem);
+  font-weight: 530;
+  letter-spacing: -0.045em;
+  margin: 1.25rem 0 0;
+}
+p {
+  max-width: 24rem;
+  margin: 1rem auto 2rem;
+  min-height: 3rem;
+}
+button {
+  border: 0;
+  background: #c1ffa3;
+  color: #10271a;
+  cursor: pointer;
+  border-radius: 30px;
+  padding: 1rem 1.6rem;
+  font: inherit;
+  font-weight: 600;
+}
+button:disabled {
+  opacity: 0.6;
+}
+button.active {
+  background: #ffb39d;
+}
+footer {
+  font-variant-numeric: tabular-nums;
+  border-top: 1px solid #324339;
+  padding-top: 1rem;
+  flex-wrap: wrap;
+}
+meter {
+  flex: 1;
+  min-width: 4rem;
+}

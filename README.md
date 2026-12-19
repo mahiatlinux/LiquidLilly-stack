@@ -1,0 +1,48 @@
+# LiquidLilly-stack
+
+Local, full-duplex voice calls with [LiquidLilly1](https://huggingface.co/mahiatlinux/LiquidLilly1). You can interrupt mid-sentence, correct a detail, or keep talking while the model answers.
+
+**v1 is experimental.** I built this for fun on a small budget. It can miss a short greeting, repeat a question, or clip the end of a word.
+
+## Run a call
+
+The stack targets Linux x86-64 with Python 3.13, [uv](https://docs.astral.sh/uv/), and an NVIDIA GPU with bfloat16 support and a CUDA 13 compatible driver. I tested it on a 16 GB RTX 5060 Ti. Allow about 7 GB for model files plus space for the Python environment.
+
+You need read access to the [private weights](https://huggingface.co/mahiatlinux/LiquidLilly1). Skip the login step if Hugging Face is already authenticated.
+
+```bash
+git clone https://github.com/mahiatlinux/LiquidLilly-stack.git
+cd LiquidLilly-stack
+uv sync --frozen --no-dev
+.venv/bin/hf auth login
+.venv/bin/python -m liquidlilly.fetch
+.venv/bin/python -m liquidlilly
+```
+
+On first launch, the server synthesizes a small set of acknowledgments and warms up the GPU. Once the server is listening, open [127.0.0.1:8765](http://127.0.0.1:8765/) in a browser on the same machine. Choose **Connect microphone**, grant access, and start talking. Headphones help reduce echo.
+
+**End call** disconnects the microphone and resets the conversation. Press **Ctrl+C** in the terminal to release the GPU. For later calls, run just the last command. Append `--port 9000` to use a different port.
+
+## How it works
+
+Every 80 ms the browser sends two channels to the local server, one from the microphone and one containing the audio the browser actually played. LFM3-Audio-2B processes both streams directly. A rank-64 adapter and a learned interface let it generate words, pauses, and tone cues as it listens. A separate prediction head helps it decide when to yield.
+
+Caramel-2 starts voicing the reply while the model is still generating it. The browser queues at most two 160 ms packets and can fade out pending speech on interruption. No separate transcription service is involved.
+
+The server accepts one call at a time on the loopback interface. It saves no call recordings. Setup downloads the weights, tokenizers, configuration, and upstream model code at [pinned revisions](liquidlilly/assets.json) and verifies each file with SHA-256. The runtime loads the verified LFM3 Python code locally and can run offline.
+
+## Checks
+
+The Python tests and the audio worklet test run without weights or a GPU. The latter requires Node.js.
+
+```bash
+uv sync --frozen
+.venv/bin/python -m pytest -q
+.venv/bin/ruff check
+.venv/bin/ruff format --check
+node tests/audio.cjs
+```
+
+## License
+
+The original stack code is [MIT licensed](LICENSE). The Caramel-2 inference port is adapted from [Cloudy](https://cloudy.so) under [Apache 2.0](licenses/Caramel-2.txt). See [NOTICE](NOTICE) and the [separate model terms](https://huggingface.co/mahiatlinux/LiquidLilly1/blob/main/LICENSE.md).

@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.cache/
+models/
+liquidlilly1/
+*.safetensors
+*.pt
+*.wav
+*.flac
+*.log
+.env*
