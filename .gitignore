@@ -11,3 +11,4 @@ liquidlilly1/
 *.flac
 *.log
 .env*
+/research/

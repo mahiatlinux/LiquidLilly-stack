@@ -4,6 +4,8 @@ Local, full-duplex voice calls with [LiquidLilly1](https://huggingface.co/mahiat
 
 **v1 is experimental.** I built this for fun on a small budget. It can miss a short greeting, repeat a question, or clip the end of a word.
 
+This release includes the browser client, inference and [INT8 quantization code](liquidlilly/quantization.py), plus both checkpoints on Hugging Face. **The training code hasn’t been released yet.**
+
 ## Run a call
 
 Install [uv](https://docs.astral.sh/uv/) and use Python 3.13. The same commands work on both platforms. `uv` installs the GPU backend for your machine.
@@ -15,20 +17,19 @@ Install [uv](https://docs.astral.sh/uv/) and use Python 3.13. The same commands 
 
 **On Mac, start with INT8.** The [MLX backend](liquidlilly/mac) runs the models on Metal. It uses the same checkpoints as Linux, without CUDA, Triton or a conversion step. Intel Macs and Python under Rosetta are unsupported.
 
-Choose one checkpoint. You need Hugging Face read access to the version you choose and space for the Python environment.
+Both checkpoints are public. Choose one and allow extra disk space for the Python environment.
 
-| Private checkpoint | Weight files | Server VRAM on RTX 5060 Ti |
+| Checkpoint | Weight files | Server VRAM on RTX 5060 Ti |
 | --- | ---: | ---: |
 | [LiquidLilly1](https://huggingface.co/mahiatlinux/LiquidLilly1) · original | 6.99 GB | 6.9 GiB |
 | [LiquidLilly1-INT8](https://huggingface.co/mahiatlinux/LiquidLilly1-INT8) · lower VRAM | 5.03 GB | 5.2 GiB |
 
-Install the stack once. If you already cloned it, run `uv sync --frozen --no-dev` in the repo. Skip login if you’re already authenticated.
+Install the stack once. If you already cloned it, run `uv sync --frozen --no-dev` in the repo.
 
 ```bash
 git clone https://github.com/mahiatlinux/LiquidLilly-stack.git
 cd LiquidLilly-stack
 uv sync --frozen --no-dev
-.venv/bin/hf auth login
 ```
 
 **For INT8**, download and run the packed model directly. The fetch command verifies files you already have and downloads only missing files.
@@ -38,7 +39,7 @@ uv sync --frozen --no-dev
 .venv/bin/python -m liquidlilly --quantize int8
 ```
 
-**For the original model**, run:
+**For the original model**, use the same commands without the INT8 flag.
 
 ```bash
 .venv/bin/python -m liquidlilly.fetch
