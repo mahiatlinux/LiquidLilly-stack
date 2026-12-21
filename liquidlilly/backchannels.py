@@ -33,7 +33,10 @@ def render(engine_type=Caramel):
         for i, (text, seed) in enumerate(zip(PHRASES, seeds, strict=True)):
             voice = VoiceStream(engine, text, style, seed)
             packets = []
-            for _ in range(24):
+            # Cap generous enough for numerics across GPUs: the seed takes were
+            # selected on bf16 hardware, and fp16/emulated-bf16 machines render
+            # slightly longer clips (observed 27 patches on a Tesla T4).
+            for _ in range(40):
                 packet, done = voice.advance()
                 packets.append(packet)
                 if done:

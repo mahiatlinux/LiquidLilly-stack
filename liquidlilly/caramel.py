@@ -12,6 +12,8 @@ from safetensors.torch import load_file
 from tokenizers import Tokenizer
 from torch.nn import functional as F
 
+from .precision import compute_dtype
+
 STYLES = {
     "normal": "",
     "warm": "bright, friendly and engaged, speaking clearly at a natural pace",
@@ -26,7 +28,7 @@ STYLES = {
 }
 PAUSES = {"<p:200>": 73442, "<p:500>": 73443, "<p:900>": 73444}
 RATE = 48000
-BF = torch.bfloat16
+BF = compute_dtype()
 
 
 def snake(x, a):

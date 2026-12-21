@@ -11,6 +11,7 @@ from safetensors.torch import load_file
 
 from .audio import CallLevel, CallPace, DuplexMicLevel, Resampler
 from .backbone import load_backbone
+from .precision import compute_dtype
 from .backchannels import PHRASES, load_bank
 from .caramel import Caramel, StreamingVoice
 from .decode import Decode, FrameGraph
@@ -170,7 +171,7 @@ class Conversation:
         self.bank = load_bank(engine_type=self.engine_type)
         policy = YieldHead(normalize=True)
         policy.load_state_dict(load_file(folder / "yield.safetensors"))
-        policy.eval().to(device=device, dtype=torch.bfloat16)
+        policy.eval().to(device=device, dtype=compute_dtype(device))
         base, self.tok, ext = load_backbone(folder, quantize, device)
         self.nonwords = torch.tensor(
             [
