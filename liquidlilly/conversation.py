@@ -15,6 +15,7 @@ from .backchannels import PHRASES, load_bank
 from .caramel import Caramel, StreamingVoice
 from .decode import Decode, FrameGraph
 from .hearing import HearingGraph
+from .precision import compute_dtype
 from .thinker import BC, BREAKS, CLOSE, END, PAD, THINK, TONES, Interface, decode, header
 from .yield_head import YieldHead
 
@@ -170,7 +171,7 @@ class Conversation:
         self.bank = load_bank(engine_type=self.engine_type)
         policy = YieldHead(normalize=True)
         policy.load_state_dict(load_file(folder / "yield.safetensors"))
-        policy.eval().to(device=device, dtype=torch.bfloat16)
+        policy.eval().to(device=device, dtype=compute_dtype(device))
         base, self.tok, ext = load_backbone(folder, quantize, device)
         self.nonwords = torch.tensor(
             [

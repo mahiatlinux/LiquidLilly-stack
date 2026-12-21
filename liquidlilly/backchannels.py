@@ -33,7 +33,8 @@ def render(engine_type=Caramel):
         for i, (text, seed) in enumerate(zip(PHRASES, seeds, strict=True)):
             voice = VoiceStream(engine, text, style, seed)
             packets = []
-            for _ in range(24):
+            # The same seed can take more patches to stop in fp16.
+            for _ in range(40):
                 packet, done = voice.advance()
                 packets.append(packet)
                 if done:
