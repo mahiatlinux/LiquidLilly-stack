@@ -13,7 +13,7 @@ Install [uv](https://docs.astral.sh/uv/) and use Python 3.13. The same commands 
 | Platform | Requirements | Tested on |
 | --- | --- | --- |
 | macOS | Apple silicon, macOS 15 or later, native arm64 Python | M4 MacBook Air, 24 GB, macOS 27.2 |
-| Linux x86-64 | NVIDIA GPU with bfloat16 support and a CUDA 13 compatible driver | RTX 5060 Ti, 16 GB |
+| Linux x86-64 | NVIDIA GPU with compute capability 7.5 or later and a CUDA 13 compatible driver | RTX 5060 Ti (16 GB), Tesla T4 (16 GB) |
 
 **On Mac, start with INT8.** The [MLX backend](liquidlilly/mac) runs the models on Metal. It uses the same checkpoints as Linux, without CUDA, Triton or a conversion step. Intel Macs and Python under Rosetta are unsupported.
 
@@ -31,6 +31,8 @@ git clone https://github.com/mahiatlinux/LiquidLilly-stack.git
 cd LiquidLilly-stack
 uv sync --frozen --no-dev
 ```
+
+**On Turing (Tesla T4, RTX 20 series, GTX 16 series),** the CUDA backend uses fp16. Start with INT8 and install [causal-conv1d](#cuda-causal-convolution) before running a call.
 
 **For INT8**, download and run the packed model directly. The fetch command verifies files you already have and downloads only missing files.
 
@@ -56,9 +58,30 @@ Use the microphone button to mute or unmute and the moon button to switch to dar
 
 **End call** disconnects the microphone and resets the conversation. Press **Ctrl+C** in the terminal to release the GPU. For later calls, repeat only the launch command for your checkpoint. Append `--port 9000` to use a different port.
 
+### CUDA causal convolution
+
+`causal-conv1d` accelerates the hearing encoder on Linux. It is strongly recommended on Turing. On a Tesla T4, a call using the PyTorch fallback went silent after about two replies. With the extension installed, the reporter got at least nine turns from the same input. [See the T4 report.](https://github.com/mahiatlinux/LiquidLilly-stack/issues/2)
+
+After `uv sync`, install the [v1.7.0 wheel](https://github.com/Dao-AILab/causal-conv1d/releases/tag/v1.7.0) for the pinned Python 3.13, PyTorch 2.10 and CUDA 13.0 environment on Linux x86-64.
+
+```bash
+uv pip install --python .venv/bin/python --no-deps \
+  'https://github.com/Dao-AILab/causal-conv1d/releases/download/v1.7.0/causal_conv1d-1.7.0%2Bcu13torch2.10cxx11abiTRUE-cp313-cp313-linux_x86_64.whl'
+.venv/bin/python -c 'from causal_conv1d import causal_conv1d_fn, causal_conv1d_update'
+```
+
+Repeat the wheel install after an exact `uv sync`, which removes packages outside the lockfile. To build from source, install the [CUDA 13.0 Toolkit](https://docs.nvidia.com/cuda/archive/13.0.0/cuda-installation-guide-linux/) with `nvcc` and the CUDA runtime headers. The v1.7.0 build includes `sm_75` for Turing.
+
+```bash
+uv pip install --python .venv/bin/python setuptools wheel ninja
+CUDA_HOME=/usr/local/cuda-13.0 CAUSAL_CONV1D_FORCE_BUILD=TRUE \
+  uv pip install --python .venv/bin/python --no-build-isolation --no-deps \
+  'causal-conv1d @ git+https://github.com/Dao-AILab/causal-conv1d.git@v1.7.0'
+```
+
 ## How INT8 works
 
-The INT8 checkpoint includes the merged dialogue adapter. It stores 142 large language projections in groups of 64 weights with one FP32 scale per group. MLX shifts the signed bytes to unsigned values and adjusts the group bias without requantizing the weights. The hearing encoder, vocabulary readout, interruption classifier and voice model retain their original precision. On CUDA, Caramel’s token embedding table uses about 287 MiB of system RAM and sends only the requested rows to the GPU.
+The INT8 checkpoint includes the merged dialogue adapter. It stores 142 large language projections in groups of 64 weights with one FP32 scale per group. MLX shifts the signed bytes to unsigned values and adjusts the group bias without requantizing the weights. The hearing encoder, vocabulary readout, interruption classifier and voice model remain floating point. On CUDA, Caramel’s token embedding table uses about 287 MiB of system RAM and sends only the requested rows to the GPU.
 
 Already have the original weights? You can run `.venv/bin/python -m liquidlilly --quantize int8` without another download. The stack uses the packed file when present and otherwise quantizes the original in memory at startup. Both versions can share a directory. To return to the original precision, fetch the original once and launch without the flag.
 

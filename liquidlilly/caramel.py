@@ -28,7 +28,6 @@ STYLES = {
 }
 PAUSES = {"<p:200>": 73442, "<p:500>": 73443, "<p:900>": 73444}
 RATE = 48000
-BF = compute_dtype()
 
 
 def snake(x, a):
@@ -150,6 +149,7 @@ class Caramel:
 
     def load_weights(self, root, steps, device, capacity, adapter, cpu_embedding):
         self.device = device
+        self.dtype = compute_dtype(device)
         self.capacity = capacity
         cfg = json.loads((root / "config.json").read_text())
         if not 512 <= self.capacity <= cfg["max_length"] or self.capacity % 512:
@@ -158,8 +158,8 @@ class Caramel:
         weights = load_file(
             root / "model.safetensors", device="cpu" if cpu_embedding else device
         )
-        self.embedding = weights.pop("base_lm.embed_tokens.weight").to(BF)
-        self.w = {k: v.to(device=device, dtype=BF) for k, v in weights.items()}
+        self.embedding = weights.pop("base_lm.embed_tokens.weight").to(self.dtype)
+        self.w = {k: v.to(device=device, dtype=self.dtype) for k, v in weights.items()}
         del weights
         self.voices = {
             k: v
@@ -184,14 +184,21 @@ class Caramel:
         return cfg
 
     def allocate(self, graph, takes=1):
-        self.speech = torch.zeros(takes, 1, 2048, device=self.device, dtype=BF)
+        self.speech = torch.zeros(takes, 1, 2048, device=self.device, dtype=self.dtype)
         self.cache = {
             key: torch.zeros(
-                self.depth[key], 2, takes, 2, self.capacity, 128, device=self.device, dtype=BF
+                self.depth[key],
+                2,
+                takes,
+                2,
+                self.capacity,
+                128,
+                device=self.device,
+                dtype=self.dtype,
             )
             for key in (self.base, self.residual)
         }
-        self.h = torch.zeros(takes, 1, 2048, device=self.device, dtype=BF)
+        self.h = torch.zeros_like(self.speech)
         self.res = torch.zeros_like(self.h)
         self.context = self.h.new_zeros(takes, 2, 1024)
         self.pos = torch.zeros(1, device=self.device, dtype=torch.long)
@@ -284,7 +291,7 @@ class Caramel:
                 * float(val)
                 * np.exp(np.arange(512, dtype=np.float32) * (-math.log(10000) / 511))
             )
-            x = torch.tensor(np.r_[np.sin(a), np.cos(a)], device=self.device, dtype=BF)[
+            x = torch.tensor(np.r_[np.sin(a), np.cos(a)], device=self.device, dtype=self.dtype)[
                 None, None
             ]
             return self.linear(F.silu(self.linear(x, name + ".linear_1")), name + ".linear_2")
@@ -327,8 +334,8 @@ class Caramel:
             scale = (pos.float() * neg.float()).sum((1, 2), keepdim=True) / (
                 neg.float().square().sum((1, 2), keepdim=True) + 1e-8
             )
-            base = neg * scale.to(BF)
-            x = x - dt * (base + ((pos - base).float() * weight).to(BF))
+            base = neg * scale.to(self.dtype)
+            x = x - dt * (base + ((pos - base).float() * weight).to(self.dtype))
         return x
 
     def step(self):
@@ -448,10 +455,11 @@ class VoiceStream:
         self.samples = 0
         # Preserve the reference noise prefix when allocating room for long turns.
         generator = torch.Generator(device=engine.device).manual_seed(seed)
+        dtype = getattr(engine, "dtype", torch.bfloat16)
         self.noises = torch.cat(
             [
                 torch.randn(
-                    (512, 1, 4, 64), dtype=BF, device=engine.device, generator=generator
+                    (512, 1, 4, 64), dtype=dtype, device=engine.device, generator=generator
                 )
                 for _ in range(engine.capacity // 512)
             ]
@@ -461,7 +469,7 @@ class VoiceStream:
             self.alternate = torch.cat(
                 [
                     torch.randn(
-                        (512, 1, 4, 64), dtype=BF, device=engine.device, generator=generator
+                        (512, 1, 4, 64), dtype=dtype, device=engine.device, generator=generator
                     )
                     for _ in range(engine.capacity // 512)
                 ]

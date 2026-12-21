@@ -18,15 +18,22 @@ def load_int8(path, device="cuda"):
 
     from .quantization import quantize_language
 
+    dtype = compute_dtype(device)
     config = AutoConfig.from_pretrained(
         str(ROOT), trust_remote_code=True, local_files_only=True
     )
     # Construct only shapes for parameters. Keep the generated RoPE buffers on CPU.
     with init_empty_weights(include_buffers=False):
-        model = AutoModel.from_config(config, trust_remote_code=True, dtype=compute_dtype(device))
+        model = AutoModel.from_config(config, trust_remote_code=True, dtype=dtype)
     del model.depth_decoder, model.codebook_embedding
     quantize_language(model.language_model)
-    model.load_state_dict(load_file(path), strict=True, assign=True)
+    weights = load_file(path)
+    if dtype == torch.float16:
+        # assign=True takes the checkpoint dtype. Keep INT8 weights and FP32 scales intact.
+        for name, weight in weights.items():
+            if weight.dtype == torch.bfloat16:
+                weights[name] = weight.to(dtype)
+    model.load_state_dict(weights, strict=True, assign=True)
     return model.eval().to(device)
 
 

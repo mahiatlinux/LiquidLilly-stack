@@ -21,6 +21,7 @@ def main():
     from aiohttp import web
 
     from .backbone import INT8_PATH
+    from .precision import compute_dtype
     from .server import app
 
     packed = args.quantize == "int8" and INT8_PATH.is_file()
@@ -35,13 +36,24 @@ def main():
         if not mx.metal.is_available():
             parser.error("LiquidLilly needs Apple silicon with Metal support")
     else:
+        if not torch.cuda.is_available() or torch.cuda.get_device_capability() < (7, 5):
+            parser.error("A CUDA GPU with compute capability 7.5 or newer is required")
+
         from .conversation import Conversation
 
-        if not torch.cuda.is_available() or not torch.cuda.is_bf16_supported():
-            parser.error("A CUDA GPU with bfloat16 support is required")
+    dtype = "fp16" if compute_dtype(Conversation.torch_device) == torch.float16 else "bf16"
+    if dtype == "fp16":
+        try:
+            from causal_conv1d import causal_conv1d_fn, causal_conv1d_update  # noqa: F401
+        except (ImportError, OSError):
+            print(
+                "causal-conv1d is unavailable. On Turing, calls may stall with the "
+                "PyTorch fallback. See 'CUDA causal convolution' in the README.",
+                file=sys.stderr,
+            )
     torch.set_num_threads(2)
     print(
-        f"Loading LiquidLilly1 ({args.quantize or 'bf16'} on {Conversation.backend})…",
+        f"Loading LiquidLilly1 ({args.quantize or dtype} on {Conversation.backend})…",
         flush=True,
     )
     with ThreadPoolExecutor(max_workers=1) as worker:
