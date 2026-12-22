@@ -46,7 +46,16 @@ class Vocoder:
                 value = (
                     value.permute(2, 0, 1) if key.endswith("up_w") else value.transpose(1, 2)
                 )
-            self.w[key] = value.float().contiguous()
+            value = value.float()
+            if value.ndim == 3 and value.stride() != (
+                value.size(1) * value.size(2),
+                value.size(2),
+                1,
+            ):
+                # Degenerate strides (size-1 dims) send MIOpen to a naive kernel.
+                clean = torch.empty_like(value, memory_format=torch.contiguous_format)
+                value = clean.copy_(value)
+            self.w[key] = value
 
     def reset(self):
         for x in self.state.values():
@@ -59,6 +68,8 @@ class Vocoder:
 
     def conv(self, x, name, suffix="", dilation=1, stream=True):
         weight = self.w[name + "w" + suffix]
+        bias = self.w[name + "b" + suffix]
+        groups = x.size(1) // weight.size(1)
         pad = (weight.size(2) - 1) * dilation
         if pad and not stream:
             x = F.pad(x, (pad, 0))
@@ -66,13 +77,10 @@ class Vocoder:
             old = self.history(name, x.new_empty(x.size(0), x.size(1), pad))
             x = torch.cat((old, x), dim=2)
             old.copy_(x[:, :, -pad:])
-        return F.conv1d(
-            x,
-            weight,
-            self.w[name + "b" + suffix],
-            dilation=dilation,
-            groups=x.size(1) // weight.size(1),
-        )
+        if dilation == 1 and weight.size(2) == 1 and groups == 1:
+            # 1x1 conv as GEMM: MIOpen picks naive_conv_ab_nonpacked_fwd otherwise.
+            return F.linear(x.transpose(1, 2), weight.squeeze(2), bias).transpose(1, 2)
+        return F.conv1d(x, weight, bias, dilation=dilation, groups=groups)
 
     def decode(self, patches, stream=True):
         w = self.w
